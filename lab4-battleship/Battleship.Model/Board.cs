@@ -12,16 +12,13 @@ public class Board
 
     public IReadOnlyList<Ship> Ships => _ships;
     public Cell this[int x, int y] => _cells[x, y];
-
-    // Проверяет, все ли корабли потоплены
     public bool AllSunk => _ships.Count > 0 && _ships.All(s => s.IsSunk);
+    public int RemainingShips => _ships.Count(s => !s.IsSunk);
 
-    // ГЛАВНЫЙ МЕТОД: можно ли поставить корабль?
     public bool CanPlace(int x, int y, int length, bool horizontal)
     {
         if (length < 1 || length > 4) return false;
 
-        // 1. Проверка границ поля
         for (int i = 0; i < length; i++)
         {
             int cx = horizontal ? x + i : x;
@@ -29,26 +26,21 @@ public class Board
             if (cx < 0 || cy < 0 || cx >= Size || cy >= Size) return false;
         }
 
-        // 2. Проверка, что не касается других кораблей (включая углы)
         for (int i = 0; i < length; i++)
         {
             int cx = horizontal ? x + i : x;
             int cy = horizontal ? y : y + i;
-
             for (int dx = -1; dx <= 1; dx++)
+            for (int dy = -1; dy <= 1; dy++)
             {
-                for (int dy = -1; dy <= 1; dy++)
-                {
-                    int nx = cx + dx, ny = cy + dy;
-                    if (nx < 0 || ny < 0 || nx >= Size || ny >= Size) continue;
-                    if (_cells[nx, ny] == Cell.Ship) return false;
-                }
+                int nx = cx + dx, ny = cy + dy;
+                if (nx < 0 || ny < 0 || nx >= Size || ny >= Size) continue;
+                if (_cells[nx, ny] == Cell.Ship) return false;
             }
         }
         return true;
     }
 
-    // Ставит корабль на поле
     public Ship PlaceShip(int x, int y, int length, bool horizontal)
     {
         if (!CanPlace(x, y, length, horizontal))
@@ -57,17 +49,40 @@ public class Board
         var ship = new Ship(x, y, length, horizontal);
         foreach (var (cx, cy) in ship.Cells())
             _cells[cx, cy] = Cell.Ship;
-
         _ships.Add(ship);
         return ship;
     }
 
-    // Выстрел по полю
+    private static readonly int[] Fleet = { 4, 3, 3, 2, 2, 2, 1, 1, 1, 1 };
+
+    public void PlaceFleetRandomly(Random rng)
+    {
+        _ships.Clear();
+        Array.Clear(_cells, 0, _cells.Length);
+
+        foreach (int length in Fleet)
+        {
+            bool placed = false;
+            int guard = 0;
+            while (!placed && guard++ < 10_000)
+            {
+                bool h = rng.Next(2) == 0;
+                int x = rng.Next(Size);
+                int y = rng.Next(Size);
+                if (CanPlace(x, y, length, h))
+                {
+                    PlaceShip(x, y, length, h);
+                    placed = true;
+                }
+            }
+            if (!placed) throw new RuleException("Не удалось расставить флот");
+        }
+    }
+
     public ShotResult ReceiveShot(int x, int y)
     {
         if (x < 0 || y < 0 || x >= Size || y >= Size)
             throw new RuleException("Выстрел за границей поля");
-
         if (_cells[x, y] == Cell.Miss || _cells[x, y] == Cell.Hit)
             throw new RuleException("В эту клетку уже стреляли");
 
@@ -89,18 +104,69 @@ public class Board
         return ShotResult.Hit;
     }
 
-    // Помечает клетки вокруг потопленного корабля как промахи
     private void MarkAroundSunk(Ship ship)
     {
         foreach (var (cx, cy) in ship.Cells())
         {
             for (int dx = -1; dx <= 1; dx++)
+            for (int dy = -1; dy <= 1; dy++)
             {
-                for (int dy = -1; dy <= 1; dy++)
+                int nx = cx + dx, ny = cy + dy;
+                if (nx < 0 || ny < 0 || nx >= Size || ny >= Size) continue;
+                if (_cells[nx, ny] == Cell.Empty) _cells[nx, ny] = Cell.Miss;
+            }
+        }
+    }
+
+    // Применяет результат выстрела к полю БЕЗ кораблей (сетевое поле соперника)
+    public void ApplyShotResult(int x, int y, ShotResult result)
+    {
+        if (x < 0 || y < 0 || x >= Size || y >= Size)
+            throw new RuleException("Выстрел за границей поля");
+
+        if (_cells[x, y] == Cell.Miss || _cells[x, y] == Cell.Hit)
+            throw new RuleException("В эту клетку уже стреляли");
+
+        if (result == ShotResult.Miss)
+        {
+            _cells[x, y] = Cell.Miss;
+            return;
+        }
+
+        _cells[x, y] = Cell.Hit;
+
+        if (result == ShotResult.Sunk)
+            MarkAroundHitComponent(x, y);
+    }
+
+    // Помечает клетки вокруг потопленного по уже отмеченным Hit-клеткам
+    private void MarkAroundHitComponent(int x, int y)
+    {
+        var visited = new HashSet<(int, int)>();
+        var queue = new Queue<(int, int)>();
+        queue.Enqueue((x, y));
+        visited.Add((x, y));
+
+        while (queue.Count > 0)
+        {
+            var (cx, cy) = queue.Dequeue();
+
+            for (int dx = -1; dx <= 1; dx++)
+            for (int dy = -1; dy <= 1; dy++)
+            {
+                int nx = cx + dx, ny = cy + dy;
+                if (nx < 0 || ny < 0 || nx >= Size || ny >= Size) continue;
+
+                if (_cells[nx, ny] == Cell.Empty)
                 {
-                    int nx = cx + dx, ny = cy + dy;
-                    if (nx < 0 || ny < 0 || nx >= Size || ny >= Size) continue;
-                    if (_cells[nx, ny] == Cell.Empty) _cells[nx, ny] = Cell.Miss;
+                    _cells[nx, ny] = Cell.Miss;
+                }
+                else if (_cells[nx, ny] == Cell.Hit &&
+                         !visited.Contains((nx, ny)) &&
+                         (dx == 0 || dy == 0))
+                {
+                    visited.Add((nx, ny));
+                    queue.Enqueue((nx, ny));
                 }
             }
         }
