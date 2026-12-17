@@ -55,6 +55,15 @@ public class Board
 
     private static readonly int[] Fleet = { 4, 3, 3, 2, 2, 2, 1, 1, 1, 1 };
 
+    public void ValidateShot(int x, int y)
+    {
+        if (x < 0 || y < 0 || x >= Size || y >= Size)
+            throw new RuleException("Выстрел за границей поля");
+
+        if (_cells[x, y] == Cell.Miss || _cells[x, y] == Cell.Hit)
+            throw new RuleException("В эту клетку уже стреляли");
+    }
+
     public void PlaceFleetRandomly(Random rng)
     {
         _ships.Clear();
@@ -81,6 +90,7 @@ public class Board
 
     public ShotResult ReceiveShot(int x, int y)
     {
+        ValidateShot(x, y);
         if (x < 0 || y < 0 || x >= Size || y >= Size)
             throw new RuleException("Выстрел за границей поля");
         if (_cells[x, y] == Cell.Miss || _cells[x, y] == Cell.Hit)
@@ -121,6 +131,7 @@ public class Board
     // Применяет результат выстрела к полю БЕЗ кораблей (сетевое поле соперника)
     public void ApplyShotResult(int x, int y, ShotResult result)
     {
+        ValidateShot(x, y);
         if (x < 0 || y < 0 || x >= Size || y >= Size)
             throw new RuleException("Выстрел за границей поля");
 

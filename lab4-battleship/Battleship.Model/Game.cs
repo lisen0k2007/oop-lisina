@@ -25,6 +25,16 @@ public class Game
             State = GameState.Over;
     }
 
+    public void ValidateMyTurn()
+    {
+        if (State == GameState.Placing)
+            throw new RuleException("Игра ещё не начата");
+        if (State == GameState.Over)
+            throw new RuleException("Игра уже окончена");
+        if (State != GameState.MyTurn)
+            throw new RuleException("Сейчас ход соперника");
+    }
+
     public ShotResult ReceiveEnemyShot(int x, int y)
     {
         if (State != GameState.EnemyTurn)
