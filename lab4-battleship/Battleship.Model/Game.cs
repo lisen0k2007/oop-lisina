@@ -1,4 +1,4 @@
-﻿namespace Battleship.Model;
+namespace Battleship.Model;
 
 public class Game
 {
@@ -6,24 +6,25 @@ public class Game
     public Board Enemy { get; } = new();
     public GameState State { get; private set; } = GameState.Placing;
 
-    // Начинаем игру после расстановки
-    public void Start()
+    // myTurnFirst = false нужен клиенту сети: хост ходит первым, клиент — вторым
+    public void Start(bool myTurnFirst = true)
     {
-        State = GameState.MyTurn;
+        State = myTurnFirst ? GameState.MyTurn : GameState.EnemyTurn;
     }
 
-    // Вызывается, когда МЫ стреляем (результат приходит с сервера/сети)
-    public void RegisterMyShot(ShotResult result)
+    // enemyDefeated нужен для сети: корабли врага не передаются, AllSunk всегда false
+    public void RegisterMyShot(ShotResult result, bool enemyDefeated = false)
     {
         if (State != GameState.MyTurn)
             throw new RuleException("Сейчас не ваш ход");
 
-        // Если промахнулись — ход переходит врагу. Если попали — ходим еще раз.
         if (result == ShotResult.Miss)
             State = GameState.EnemyTurn;
+
+        if (enemyDefeated || Enemy.AllSunk)
+            State = GameState.Over;
     }
 
-    // Вызывается, когда ВРАГ стреляет по нашему полю
     public ShotResult ReceiveEnemyShot(int x, int y)
     {
         if (State != GameState.EnemyTurn)
@@ -31,11 +32,9 @@ public class Game
 
         var result = Mine.ReceiveShot(x, y);
 
-        // Если враг промахнулся — ход переходит нам
         if (result == ShotResult.Miss)
             State = GameState.MyTurn;
 
-        // Если наши корабли все потоплены — игра окончена
         if (Mine.AllSunk)
             State = GameState.Over;
 
